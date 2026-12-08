@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<!-- Applausit 0.5.0 (2026-12-08) — main window. 0.5.0: sound kit + Load a sound (also used by the web version); mic-only / desktop-only parts are marked by class. 0.4.0: Echo cancellation setting, match default 62, "+ Last heard" on tags. 0.3.0: menu-bar hint in Settings. 0.2.0: Venue panel (presets, room size, reverb, roar, whistles); Enhance in Settings. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Applausit</title>
+<meta name="claude:search" content="Applausit turns one sound into a full round of applause from a virtual crowd. Pick a built-in clap, snap, stomp, woo or whistle, or load your own recording, and a crowd trickles in, erupts and dies down. Layer sounds, set each layer's density, and choose a venue from a small room to a stadium with reverb and crowd roar. An applause machine, crowd simulator and soundboard.">
+<style>
+/* Applausit 0.5.0 (2026-12-08) — styles. 0.5.0: sound kit row, web/no-mic modes. 0.2.0: Venue panel, per-layer Density/Level sliders. Warm stage look; a11y toggles via body classes. */
+:root { --bg:#17110f; --panel:#241b17; --line:#3b2d26; --text:#f7ede4; --muted:#b9a597; --accent:#ffb347; --rec:#ff4d4d; --ok:#7ad67a; font-size:15px; }
+body.big { font-size:18px; }
+body.contrast { --bg:#000; --panel:#000; --line:#fff; --text:#fff; --muted:#ddd; --accent:#ffd400; }
+body.calm *, body.calm *::before { animation:none !important; transition:none !important; }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+* { box-sizing:border-box; }
+body { margin:0; background:radial-gradient(ellipse at 50% 0%, #3a2418 0%, var(--bg) 60%); color:var(--text); font:1rem/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; min-height:100vh; }
+header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px 6px; -webkit-app-region:drag; }
+header button { -webkit-app-region:no-drag; }
+h1 { font-size:1.35rem; margin:0; letter-spacing:.02em; }
+body.desktop h1 { padding-left:64px; } /* room for the Mac window buttons */
+h2 { font-size:1rem; margin:0 0 8px; }
+.head-right { display:flex; gap:8px; }
+button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:7px 14px; cursor:pointer; }
+button:hover:not(:disabled) { border-color:var(--accent); }
+button:disabled { opacity:.45; cursor:default; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+button.ghost { background:transparent; }
+button.icon { padding:6px 10px; }
+.pill[aria-pressed="true"] { background:#2d3a22; border-color:var(--ok); }
+main { padding:10px 18px 24px; display:grid; gap:18px; }
+.stage { display:flex; flex-direction:column; align-items:center; gap:12px; padding:18px; background:color-mix(in srgb, var(--panel) 80%, transparent); border:1px solid var(--line); border-radius:18px; }
+.record { width:150px; height:150px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; font-size:1.05rem; border:3px solid var(--line); background:radial-gradient(circle at 50% 40%, #3a2a24, #1d1512); }
+.record .dot { width:46px; height:46px; border-radius:50%; background:var(--rec); box-shadow:0 0 0 0 rgba(255,77,77,.6); }
+.record.armed .dot { animation:pulse 1s infinite; }
+.record.hearing .dot { background:#ff8a3d; transform:scale(1.15); }
+@keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(255,77,77,.6)} 100%{box-shadow:0 0 0 22px rgba(255,77,77,0)} }
+.status { margin:0; color:var(--muted); min-height:1.4em; text-align:center; }
+.meter { position:relative; width:min(360px, 90%); height:8px; background:#0d0907; border-radius:5px; overflow:hidden; border:1px solid var(--line); }
+#meterFill { height:100%; width:0; background:linear-gradient(90deg, var(--ok), var(--accent), var(--rec)); }
+#meterTh { position:absolute; top:0; bottom:0; width:2px; background:var(--text); opacity:.6; left:0; }
+.row { display:flex; gap:8px; }
+.muted { color:var(--muted); font-weight:normal; }
+.layers, .tags { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.layers li:not(.empty) { display:grid; grid-template-columns:1fr auto; gap:4px 10px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px 12px; }
+.lsliders { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; }
+.lslider { font-size:.85rem; color:var(--muted); }
+.bar { grid-column:1 / -1; height:5px; background:#0d0907; border-radius:3px; overflow:hidden; }
+.bar > div { height:100%; background:var(--accent); width:0; }
+dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:16px; width:min(520px, 94vw); max-height:88vh; padding:0; }
+dialog::backdrop { background:rgba(0,0,0,.55); }
+.settings { padding:14px 18px; display:grid; gap:12px; }
+.dialog-head { display:flex; justify-content:space-between; align-items:center; }
+fieldset { border:1px solid var(--line); border-radius:12px; display:grid; gap:10px; padding:10px 14px 14px; }
+legend { padding:0 6px; color:var(--accent); }
+label { display:grid; gap:4px; }
+label.check { display:flex; gap:8px; align-items:center; }
+output { color:var(--muted); float:right; }
+input[type=range] { width:100%; accent-color:var(--accent); }
+select, input:not([type]) , input[type=text] { font:inherit; color:var(--text); background:#120d0b; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+.hint { margin:0; color:var(--muted); font-size:.88rem; }
+.tag-new { display:flex; gap:8px; } .tag-new input { flex:1; }
+.tags li { display:flex; gap:6px; align-items:center; flex-wrap:wrap; background:#1b1411; border:1px solid var(--line); border-radius:10px; padding:7px 9px; }
+.tags li .name { flex:1; min-width:90px; }
+.tags li button { padding:4px 9px; font-size:.88rem; }
+.flash { animation:flash .6s; }
+@keyframes flash { from { background:#4a3a1a; } to { background:#1b1411; } }
+
+/* 0.2.0 venue panel */
+.venue { background:color-mix(in srgb, var(--panel) 80%, transparent); border:1px solid var(--line); border-radius:18px; padding:14px 16px; }
+.presets { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.presets button { padding:5px 11px; font-size:.9rem; }
+.presets button[aria-pressed="true"] { border-color:var(--accent); background:#3a2a16; }
+.venue-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px 18px; }
+
+/* 0.5.0 sound kit + modes */
+.kit { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; }
+.kit-label { color:var(--muted); font-size:.9rem; }
+.kit-buttons { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+.kit-buttons button { padding:6px 12px; }
+.load { display:inline-flex; align-items:center; gap:6px; border:1px dashed var(--line); border-radius:10px; padding:6px 12px; cursor:pointer; color:var(--text); }
+.load input { position:absolute; width:1px; height:1px; opacity:0; }
+.load:focus-within { outline:3px solid var(--accent); outline-offset:2px; }
+.stage.dragging { outline:3px dashed var(--accent); }
+body.no-mic .mic-only, body:not(.desktop) .desktop-only { display:none !important; }
+body.no-mic .kit-label { font-size:1rem; color:var(--text); }
+body:not(.desktop) header { -webkit-app-region:no-drag; }
+
+</style>
+</head>
+<body>
+<header>
+  <h1><span aria-hidden="true">👏</span> Applausit</h1>
+  <div class="head-right">
+ <button id="listenBtn" class="pill mic-only" aria-pressed="false" title="Listen for tagged sounds (L)">👂 Auto-listen off</button>
+    <button id="settingsBtn" class="icon" aria-label="Settings (,)" title="Settings (,)">⚙︎</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <button id="recordBtn" class="record mic-only" aria-label="Record a noise (Space)">
+      <span class="dot"></span><span class="label">Record</span>
+    </button>
+    <p id="status" class="status" role="status" aria-live="polite">Press Record (or Space) and make a noise.</p>
+    <div class="kit" role="group" aria-label="Sound kit">
+      <span class="kit-label">Or use a sound:</span>
+      <div class="kit-buttons" id="kitButtons"></div>
+      <label class="load"><input type="file" id="loadFile" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.webm"> Load a sound…</label>
+    </div>
+    <div class="meter mic-only" aria-hidden="true"><div id="meterFill"></div><div id="meterTh"></div></div>
+    <div class="row">
+      <button id="replayBtn" disabled title="Run the last sound again (R)">↻ Again</button>
+      <button id="stopBtn" title="Die down now (S)">Stop</button>
+      <button id="cutBtn" class="ghost" title="Silence now (Esc)">Cut</button>
+    </div>
+  </section>
+  <section>
+    <h2>Layers <span id="clapCount" class="muted"></span></h2>
+    <ul id="layers" class="layers"><li class="muted empty">Nothing playing.</li></ul>
+  </section>
+  <section class="venue" aria-labelledby="venueTitle">
+    <h2 id="venueTitle">Venue</h2>
+    <div class="presets" role="group" aria-label="Venue presets">
+      <button type="button" data-preset="room">Small room</button>
+      <button type="button" data-preset="theater">Theater</button>
+      <button type="button" data-preset="hall">Concert hall</button>
+      <button type="button" data-preset="arena">Arena</button>
+      <button type="button" data-preset="stadium">Stadium</button>
+    </div>
+    <div class="venue-grid">
+      <label>Room size <output id="roomOut"></output><input type="range" id="roomSize" min="0" max="100" step="1"></label>
+      <label>Reverb <output id="revOut"></output><input type="range" id="reverb" min="0" max="100" step="1"></label>
+      <label>Crowd roar <output id="roarOut"></output><input type="range" id="roar" min="0" max="100" step="1"></label>
+      <label>Whistles <output id="whOut"></output><input type="range" id="whistles" min="0" max="100" step="1"></label>
+    </div>
+  </section>
+</main>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog" class="settings">
+    <div class="dialog-head"><h2 id="settingsTitle">Settings</h2><button class="icon" aria-label="Close">✕</button></div>
+
+    <fieldset><legend>Applause</legend>
+      <label>Length <output id="durOut"></output><input type="range" id="duration" min="3" max="60" step="1"></label>
+      <label class="check"><input type="checkbox" id="untilStop"> Keep going until I press Stop</label>
+      <label>Crowd size <output id="crowdOut"></output><input type="range" id="crowd" min="10" max="400" step="10"></label>
+      <label>Natural variation <output id="varOut"></output><input type="range" id="variation" min="0" max="100" step="5"></label>
+      <label class="check"><input type="checkbox" id="playOriginal"> Play my sound once first</label>
+      <label>Volume <output id="volOut"></output><input type="range" id="volume" min="0" max="100" step="5"></label>
+    </fieldset>
+
+    <fieldset><legend>Recording</legend>
+      <label class="mic-only">Microphone <select id="device"></select></label>
+      <label>Noise reduction <output id="nrOut"></output><input type="range" id="noiseReduction" min="0" max="100" step="5"></label>
+      <label class="check"><input type="checkbox" id="enhanceOn"> Enhance my sound (cleaner, punchier, more pro)</label>
+      <label>Enhance amount <output id="enhOut"></output><input type="range" id="enhance" min="0" max="100" step="5"></label>
+      <label>Applause volume while recording <output id="duckOut"></output><input type="range" id="duck" min="0" max="100" step="5"></label>
+      <label class="mic-only">Mic sensitivity <output id="sensOut"></output><input type="range" id="sensitivity" min="0" max="100" step="5"></label>
+      <label class="check mic-only"><input type="checkbox" id="echoCancel"> Echo cancellation (off works better for auto-detect)</label>
+      <p class="hint mic-only">Tip: headphones stop the mic from hearing the applause.</p>
+    </fieldset>
+
+    <fieldset class="mic-only"><legend>Auto-detect tagged sounds</legend>
+      <label class="check"><input type="checkbox" id="listen"> Listen for tagged sounds</label>
+      <label class="check"><input type="checkbox" id="listenDuring"> Keep listening while applause plays (use headphones)</label>
+      <label>Match strictness <output id="matchOut"></output><input type="range" id="match" min="40" max="95" step="1"></label>
+      <label>Wait between triggers <output id="coolOut"></output><input type="range" id="cooldown" min="0.5" max="10" step="0.5"></label>
+      <p id="lastHeard" class="hint">Last heard: —</p>
+      <p class="hint">Missed one? Make the sound, then press “+ Last heard” on its tag to teach it.</p>
+      <div class="tag-new">
+        <input id="tagName" placeholder="Tag name, e.g. Clap" maxlength="40" aria-label="New tag name">
+        <button type="button" id="addTag">+ Add tag</button>
+      </div>
+      <ul id="tags" class="tags"></ul>
+    </fieldset>
+
+    <fieldset><legend>Accessibility</legend>
+      <label class="check"><input type="checkbox" id="bigText"> Larger text</label>
+      <label class="check"><input type="checkbox" id="contrast"> High contrast</label>
+      <label class="check"><input type="checkbox" id="calm"> Reduce motion</label>
+    </fieldset>
+    <p class="hint desktop-only">Closing this window keeps Applausit running in the 👏 menu at the top of the screen (Record, Auto-listen, Venue, Quit). ⌘⇧A records from any app.</p>
+    <p class="hint">Keys: Space record · S stop · Esc cut · R again · L auto-listen · , settings</p>
+    <p class="hint" id="version"></p>
+  </form>
+</dialog>
+
+<script>
+window.APPLAUSIT_VERSION = "0.5.0";
+try { window.APPLAUSIT_WORKLET_URL = URL.createObjectURL(new Blob(["/* Applausit — tap-worklet.js: copies mic samples to the page in 1024-sample chunks.\n * 0.1.0 (2026-12-08) First version. Transfers each chunk (no copies kept here).\n */\nclass TapProcessor extends AudioWorkletProcessor {\n  constructor() { super(); this.buf = new Float32Array(1024); this.n = 0; }\n  process(inputs) {\n    const ch = inputs[0] && inputs[0][0];\n    if (ch) {\n      for (let i = 0; i < ch.length; i++) {\n        this.buf[this.n++] = ch[i];\n        if (this.n === this.buf.length) {\n          this.port.postMessage(this.buf, [this.buf.buffer]);\n          this.buf = new Float32Array(1024); this.n = 0;\n        }\n      }\n    }\n    return true;\n  }\n}\nregisterProcessor('applausit-tap', TapProcessor);\n"], { type: 'application/javascript' })); } catch (e) {}
+</script>
+<script>
+/* Applausit — dsp.js: FFT, noise reduction, trimming and sound fingerprints.
+ * Works in the app (window.ApplausitDSP) and in Node tests (module.exports).
+ *
+ * Change log (newest first):
+ * 0.4.0 (2026-12-08) Better auto-detect (Rob: "auto listen doesn't work very well").
+ *   - splitEvents(): cuts a heard sound into separate hits, so "clap clap clap" is matched one
+ *     clap at a time instead of as one long sound (it scored 68 before, needed 72).
+ *   - distance(): less weight on overall brightness/tilt (MFCC 1–2, centroid) and length, which
+ *     change with how far you are from the mic (a far clap in a room scored 51 before).
+ *   - similarity() scale is a bit more forgiving; tones and vowels still score ~0.
+ * 0.2.0 (2026-12-08) enhance(): rumble cut, de-mud, presence + air boost, gentle compression,
+ *   normalize — a quick "studio" polish. Runs after noise reduction/trim, before applause.
+ *   Fingerprints for matching are still taken BEFORE enhance so tags keep matching.
+ * 0.1.0 (2026-12-08) First version.
+ *   - fft(): in-place radix-2 FFT.
+ *   - denoise(): spectral gating. The noise profile comes from room sound captured
+ *     just before the noise started, so each recording is cleaned against its own room.
+ *   - trimTight(): cuts silence on both ends with a short envelope so repeats line up.
+ *   - fingerprint() / similarity(): MFCC mean+spread, used to match tagged sounds.
+ *   Memory: every function allocates per call and keeps nothing between calls.
+ */
+(function (root) {
+  'use strict';
+
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi;
+          re[a] += xr; im[a] += xi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  }
+
+  function hann(n) {
+    const w = new Float32Array(n);
+    for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+    return w;
+  }
+
+  // Average magnitude spectrum of a stretch of room noise.
+  function noiseProfile(noise, N = 1024) {
+    const hop = N / 2, w = hann(N), prof = new Float64Array(N / 2 + 1);
+    let frames = 0;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let s = 0; s + N <= noise.length; s += hop) {
+      for (let i = 0; i < N; i++) { re[i] = noise[s + i] * w[i]; im[i] = 0; }
+      fft(re, im);
+      for (let k = 0; k <= N / 2; k++) prof[k] += Math.hypot(re[k], im[k]);
+      frames++;
+    }
+    if (!frames) return null;
+    for (let k = 0; k <= N / 2; k++) prof[k] /= frames;
+    return prof;
+  }
+
+  // Spectral gate: bins near the room noise level are turned down, the sound is kept.
+  // strength 0..1. Overlap-add with Hann at 75% overlap.
+  function denoise(x, profile, strength = 0.8, N = 1024) {
+    if (!profile || x.length < N) return Float32Array.from(x);
+    const hop = N / 4, w = hann(N);
+    const pad = new Float32Array(x.length + 2 * N);
+    pad.set(x, N);
+    const out = new Float64Array(pad.length), norm = new Float64Array(pad.length);
+    const re = new Float64Array(N), im = new Float64Array(N);
+    const over = 1.5 + 2.5 * strength, floor = 0.12 - 0.1 * strength;
+    let prevG = new Float64Array(N / 2 + 1).fill(1);
+    for (let s = 0; s + N <= pad.length; s += hop) {
+      for (let i = 0; i < N; i++) { re[i] = pad[s + i] * w[i]; im[i] = 0; }
+      fft(re, im);
+      const g = new Float64Array(N / 2 + 1);
+      for (let k = 0; k <= N / 2; k++) {
+        const mag = Math.hypot(re[k], im[k]) + 1e-12;
+        let gk = 1 - over * profile[k] / mag;
+        gk = Math.max(floor, gk);
+        g[k] = 0.6 * gk + 0.4 * prevG[k]; // smooth over time to avoid "musical noise"
+      }
+      prevG = g;
+      for (let k = 0; k <= N / 2; k++) {
+        re[k] *= g[k]; im[k] *= g[k];
+        if (k > 0 && k < N / 2) { re[N - k] *= g[k]; im[N - k] *= g[k]; }
+      }
+      // inverse FFT via conjugate trick
+      for (let i = 0; i < N; i++) im[i] = -im[i];
+      fft(re, im);
+      for (let i = 0; i < N; i++) {
+        out[s + i] += (re[i] / N) * w[i];
+        norm[s + i] += w[i] * w[i];
+      }
+    }
+    const y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) {
+      const n = norm[i + N];
+      y[i] = n > 1e-6 ? out[i + N] / n : 0;
+    }
+    return y;
+  }
+
+  // Trim silence on both ends. Envelope = 3 ms RMS windows; anything 32 dB under
+  // the peak window counts as silence. Keeps 3 ms before the attack and a short tail,
+  // then adds tiny fades so there are no clicks.
+  function trimTight(x, sr, opts = {}) {
+    const dbBelow = opts.dbBelow ?? 32, preMs = opts.preMs ?? 3, postMs = opts.postMs ?? 25;
+    const win = Math.max(16, Math.round(sr * 0.003));
+    const nWin = Math.floor(x.length / win);
+    if (nWin < 2) return Float32Array.from(x);
+    const env = new Float64Array(nWin);
+    let peak = 0;
+    for (let b = 0; b < nWin; b++) {
+      let s = 0;
+      for (let i = b * win; i < (b + 1) * win; i++) s += x[i] * x[i];
+      env[b] = Math.sqrt(s / win);
+      if (env[b] > peak) peak = env[b];
+    }
+    if (peak <= 0) return new Float32Array(0);
+    const th = peak * Math.pow(10, -dbBelow / 20);
+    let first = 0, last = nWin - 1;
+    while (first < nWin && env[first] < th) first++;
+    while (last > first && env[last] < th) last--;
+    const start = Math.max(0, first * win - Math.round(sr * preMs / 1000));
+    const end = Math.min(x.length, (last + 1) * win + Math.round(sr * postMs / 1000));
+    const y = x.slice(start, end);
+    const fin = Math.min(y.length, Math.round(sr * 0.001)), fout = Math.min(y.length, Math.round(sr * 0.012));
+    for (let i = 0; i < fin; i++) y[i] *= i / fin;
+    for (let i = 0; i < fout; i++) y[y.length - 1 - i] *= i / fout;
+    return y;
+  }
+
+  function normalize(x, target = 0.89) {
+    let p = 0;
+    for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
+    if (p > 1e-6) { const k = target / p; for (let i = 0; i < x.length; i++) x[i] *= k; }
+    return x;
+  }
+
+  // Full clean-up used for every captured sound.
+  function cleanSound(sound, roomNoise, sr, strength = 0.8) {
+    const prof = roomNoise && roomNoise.length >= 2048 ? noiseProfile(roomNoise) : null;
+    const den = strength > 0 && prof ? denoise(sound, prof, strength) : Float32Array.from(sound);
+    return normalize(trimTight(den, sr));
+  }
+
+  // ---- fingerprints ----
+  const melCache = new Map();
+  function melBank(sr, N, bands = 32, fmin = 60) {
+    const key = sr + ':' + N + ':' + bands;
+    if (melCache.has(key)) return melCache.get(key);
+    const fmax = Math.min(16000, sr / 2);
+    const mel = f => 2595 * Math.log10(1 + f / 700), inv = m => 700 * (Math.pow(10, m / 2595) - 1);
+    const pts = [];
+    for (let i = 0; i < bands + 2; i++) pts.push(inv(mel(fmin) + (mel(fmax) - mel(fmin)) * i / (bands + 1)));
+    const bins = pts.map(f => Math.floor((N + 1) * f / sr));
+    const bank = [];
+    for (let b = 0; b < bands; b++) {
+      const row = new Float64Array(N / 2 + 1);
+      for (let k = bins[b]; k < bins[b + 1]; k++) row[k] = (k - bins[b]) / Math.max(1, bins[b + 1] - bins[b]);
+      for (let k = bins[b + 1]; k <= bins[b + 2] && k <= N / 2; k++) row[k] = (bins[b + 2] - k) / Math.max(1, bins[b + 2] - bins[b + 1]);
+      bank.push(row);
+    }
+    melCache.set(key, bank);
+    return bank;
+  }
+
+  function fingerprint(x, sr) {
+    const N = 1024, hop = 256, w = hann(N), bank = melBank(sr, N), nc = 13;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    const frames = [];
+    let centroidSum = 0, wsum = 0;
+    for (let s = 0; s + N <= Math.max(x.length, N); s += hop) {
+      for (let i = 0; i < N; i++) { re[i] = (x[s + i] || 0) * w[i]; im[i] = 0; }
+      fft(re, im);
+      const pow = new Float64Array(N / 2 + 1);
+      let e = 0, c = 0;
+      for (let k = 0; k <= N / 2; k++) { pow[k] = re[k] * re[k] + im[k] * im[k]; e += pow[k]; c += pow[k] * k; }
+      centroidSum += c; wsum += e;
+      const lm = bank.map(row => { let s2 = 0; for (let k = 0; k < row.length; k++) s2 += row[k] * pow[k]; return Math.log(s2 + 1e-10); });
+      const cc = [];
+      for (let q = 1; q < nc; q++) { // skip c0 (loudness)
+        let s2 = 0;
+        for (let b = 0; b < lm.length; b++) s2 += lm[b] * Math.cos(Math.PI * q * (b + 0.5) / lm.length);
+        cc.push(s2 * Math.sqrt(2 / lm.length));
+      }
+      frames.push({ cc, e });
+    }
+    // weight frames by energy so the quiet tail doesn't dominate
+    const tot = frames.reduce((a, f) => a + f.e, 0) + 1e-12;
+    const mean = new Array(nc - 1).fill(0), sd = new Array(nc - 1).fill(0);
+    for (const f of frames) for (let q = 0; q < nc - 1; q++) mean[q] += f.cc[q] * f.e / tot;
+    for (const f of frames) for (let q = 0; q < nc - 1; q++) sd[q] += (f.cc[q] - mean[q]) ** 2 * f.e / tot;
+    for (let q = 0; q < nc - 1; q++) sd[q] = Math.sqrt(sd[q]);
+    const centroidHz = (centroidSum / (wsum + 1e-12)) * sr / N;
+    return { mean, sd, centroid: Math.log2(Math.max(50, centroidHz)), dur: Math.log2(Math.max(0.02, x.length / sr)) };
+  }
+
+  function distance(a, b) {
+    let d = 0;
+    // MFCC 1–2 mostly describe overall tilt (mic distance, room); they count less.
+    for (let q = 0; q < a.mean.length; q++) d += (q < 2 ? 0.3 : 1) * (a.mean[q] - b.mean[q]) ** 2;
+    for (let q = 0; q < a.sd.length; q++) d += 0.15 * (a.sd[q] - b.sd[q]) ** 2;
+    d += 4 * (a.centroid - b.centroid) ** 2;
+    d += 1 * (a.dur - b.dur) ** 2;
+    return Math.sqrt(d);
+  }
+  // 0..100, higher = more alike
+  function similarity(a, b) { return 100 * Math.exp(-distance(a, b) / 16); }
+
+  // Separate hits inside one heard sound. Returns [[start, end], ...] in samples.
+  // A hit starts where the 5 ms envelope jumps well above what came just before it.
+  function splitEvents(x, sr, maxEvents = 6) {
+    const win = Math.max(16, Math.round(sr * 0.005)), n = Math.floor(x.length / win);
+    if (n < 3) return [[0, x.length]];
+    const env = new Float64Array(n); let peak = 0;
+    for (let b = 0; b < n; b++) { let s2 = 0; for (let i = b * win; i < (b + 1) * win; i++) s2 += x[i] * x[i]; env[b] = Math.sqrt(s2 / win); peak = Math.max(peak, env[b]); }
+    const starts = [];
+    const gapWins = Math.round(0.08 / 0.005);
+    for (let b = 0; b < n; b++) {
+      if (env[b] < peak * 0.2) continue;
+      let lo = Infinity; for (let k = Math.max(0, b - 12); k < b; k++) lo = Math.min(lo, env[k]);
+      const isFirst = !starts.length;
+      if ((isFirst && (b === 0 || env[b] > 3 * lo)) || (!isFirst && b - starts[starts.length - 1] >= gapWins && env[b] > 3.5 * lo)) {
+        starts.push(Math.max(0, b - 1)); if (starts.length >= maxEvents) break;
+      }
+    }
+    if (!starts.length) return [[0, x.length]];
+    return starts.map((b, i) => [b * win, i + 1 < starts.length ? starts[i + 1] * win : x.length]);
+  }
+
+  // ---- enhance (0.2.0): quick "studio" polish for a recorded sound ----
+  // RBJ cookbook biquads run offline on the samples.
+  function biquad(type, f0, sr, q = 0.707, gainDb = 0) {
+    const A = Math.pow(10, gainDb / 40), w = 2 * Math.PI * Math.min(f0, sr * 0.45) / sr, cw = Math.cos(w), sw = Math.sin(w), al = sw / (2 * q);
+    let b0, b1, b2, a0, a1, a2;
+    if (type === 'hp') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; }
+    else if (type === 'peak') { b0 = 1 + al * A; b1 = -2 * cw; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * cw; a2 = 1 - al / A; }
+    else { // high shelf
+      const s = 2 * Math.sqrt(A) * al;
+      b0 = A * ((A + 1) + (A - 1) * cw + s); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - s);
+      a0 = (A + 1) - (A - 1) * cw + s; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - s;
+    }
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
+  }
+  function runBiquad(x, c) {
+    const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = c.b0 * x[i] + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+    }
+    return y;
+  }
+  // amount 0..1: rumble cut, less mud, more snap/presence and air, then gentle compression
+  // so the body of the sound comes up under the attack. Ends normalized.
+  function enhance(x, sr, amount = 0.6) {
+    if (amount <= 0 || x.length < 32) return x;
+    const a = Math.min(1, amount);
+    let y = runBiquad(x, biquad('hp', 70 + 50 * a, sr, 0.7));
+    y = runBiquad(y, biquad('peak', 320, sr, 1.0, -4 * a));
+    y = runBiquad(y, biquad('peak', 3800, sr, 0.8, 5 * a));
+    y = runBiquad(y, biquad('shelf', 9500, sr, 0.7, 3.5 * a));
+    // compressor: threshold -20 dB, ratio 1+3a, attack 1.5 ms, release 90 ms
+    const th = Math.pow(10, -20 / 20), ratio = 1 + 3 * a;
+    const at = Math.exp(-1 / (sr * 0.0015)), rl = Math.exp(-1 / (sr * 0.09));
+    let pk = 0; for (let i = 0; i < y.length; i++) pk = Math.max(pk, Math.abs(y[i]));
+    if (pk > 0) for (let i = 0; i < y.length; i++) y[i] /= pk;
+    let env = 0;
+    for (let i = 0; i < y.length; i++) {
+      const v = Math.abs(y[i]);
+      env = v > env ? at * env + (1 - at) * v : rl * env + (1 - rl) * v;
+      if (env > th) y[i] *= Math.pow(env / th, 1 / ratio - 1);
+    }
+    // fades again (filters can ring at the edges)
+    const fin = Math.min(y.length, Math.round(sr * 0.001)), fout = Math.min(y.length, Math.round(sr * 0.01));
+    for (let i = 0; i < fin; i++) y[i] *= i / fin;
+    for (let i = 0; i < fout; i++) y[y.length - 1 - i] *= i / fout;
+    return normalize(y);
+  }
+
+  const api = { fft, noiseProfile, denoise, trimTight, normalize, cleanSound, fingerprint, distance, similarity, splitEvents, enhance, biquad, runBiquad };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ApplausitDSP = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+/* Applausit — sounds.js: the built-in sound kit (made in code, no recordings needed).
+ *
+ * Change log (newest first):
+ * 0.5.0 (2026-12-08) First version. Clap, Snap, Stomp, Woo, Whistle — so the web version (where
+ *   the artifact viewer blocks the microphone) and anyone without a mic can still make applause.
+ *   Each call returns a fresh Float32Array at the given sample rate; nothing is cached.
+ */
+(function (root) {
+  'use strict';
+  const TAU = Math.PI * 2;
+  function noiseSrc(seed) { let s = seed || 1; return () => { s = (s * 16807) % 2147483647; return s / 1073741823.5 - 1; }; }
+  function onePoleBand(x, sr, lo, hi) { // simple high-pass then low-pass
+    const a = Math.exp(-TAU * lo / sr), b = 1 - Math.exp(-TAU * hi / sr);
+    let hpPrevIn = 0, hpPrevOut = 0, lp = 0;
+    for (let i = 0; i < x.length; i++) {
+      const hp = a * (hpPrevOut + x[i] - hpPrevIn); hpPrevIn = x[i]; hpPrevOut = hp;
+      lp += b * (hp - lp); x[i] = lp;
+    }
+    return x;
+  }
+  const makers = {
+    // A real hand clap is a few tiny bursts a few ms apart, then a short airy tail.
+    clap(sr, r) {
+      const n = Math.round(sr * 0.22), x = new Float32Array(n), rnd = noiseSrc(r);
+      const bursts = [0, 0.006 + Math.random() * 0.003, 0.013 + Math.random() * 0.004];
+      for (let i = 0; i < n; i++) {
+        const t = i / sr; let env = 0;
+        for (const b of bursts) if (t >= b) env = Math.max(env, Math.exp(-(t - b) / 0.0035));
+        env = Math.max(env, 0.35 * Math.exp(-Math.max(0, t - 0.015) / 0.04) * (t > 0.015 ? 1 : 0));
+        x[i] = rnd() * env;
+      }
+      return onePoleBand(x, sr, 700, 3200);
+    },
+    snap(sr, r) {
+      const n = Math.round(sr * 0.12), x = new Float32Array(n), rnd = noiseSrc(r + 7);
+      for (let i = 0; i < n; i++) { const t = i / sr; x[i] = rnd() * Math.exp(-t / 0.002) + Math.sin(TAU * 2600 * t) * 0.5 * Math.exp(-t / 0.012); }
+      return onePoleBand(x, sr, 1200, 7000);
+    },
+    stomp(sr, r) {
+      const n = Math.round(sr * 0.35), x = new Float32Array(n), rnd = noiseSrc(r + 3);
+      let ph = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr, f = 55 + 70 * Math.exp(-t / 0.03); ph += TAU * f / sr; x[i] = Math.sin(ph) * Math.exp(-t / 0.09) + rnd() * 0.25 * Math.exp(-t / 0.01); }
+      return x;
+    },
+    // A cheering "woo": buzzy voice through two moving vowel formants, pitch sliding up.
+    woo(sr, r) {
+      const n = Math.round(sr * 0.75), x = new Float32Array(n), rnd = noiseSrc(r + 11);
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, u = t / 0.75;
+        const f0 = 260 + 220 * Math.sin(Math.min(1, u * 1.4) * Math.PI / 2) + 6 * Math.sin(TAU * 5.5 * t);
+        ph += f0 / sr; const saw = 2 * (ph - Math.floor(ph)) - 1;
+        const env = Math.min(1, t / 0.05) * Math.min(1, (0.75 - t) / 0.2);
+        let v = 0; // formants for "oo" → "oh"
+        for (const [F, w] of [[350 + 250 * u, 1], [800 + 300 * u, 0.6], [2600, 0.15]]) {
+          for (let h = 1; h * f0 < 4000; h++) v += Math.sin(TAU * ph * h) / h * w * Math.exp(-((h * f0 - F) ** 2) / (2 * 120 * 120));
+        }
+        x[i] = (v * 0.6 + saw * 0.02 + rnd() * 0.02) * env;
+      }
+      return x;
+    },
+    whistle(sr) {
+      const n = Math.round(sr * 0.7), x = new Float32Array(n);
+      let ph = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr, f = t < 0.25 ? 1600 + 1400 * (t / 0.25) : 3000 - 900 * ((t - 0.25) / 0.45); ph += TAU * f / sr; x[i] = Math.sin(ph) * Math.min(1, t / 0.03) * Math.min(1, (0.7 - t) / 0.08) * 0.7; }
+      return x;
+    },
+  };
+  const LIST = [['clap', 'Clap'], ['snap', 'Snap'], ['stomp', 'Stomp'], ['woo', 'Woo'], ['whistle', 'Whistle']];
+  function make(name, sr) {
+    const f = makers[name]; if (!f) return null;
+    const x = f(sr, 1 + Math.floor(Math.random() * 1e6));
+    let p = 0; for (const v of x) p = Math.max(p, Math.abs(v));
+    if (p > 0) for (let i = 0; i < x.length; i++) x[i] *= 0.89 / p;
+    return x;
+  }
+  const api = { make, LIST };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ApplausitSounds = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+/* Applausit — engine.js: turns one sound into a round of applause.
+ *
+ * Change log (newest first):
+ * 0.2.0 (2026-12-08) Venue + anti-clipping + per-layer density/level.
+ *   - Per layer (Rob): density 0–100% = what share of the crowd makes this sound (each person
+ *     has a fixed "seat" number, so turning it down drops people out smoothly, and the
+ *     remaining ones also play a bit less often); level 0–150% = that layer's volume. Both live.
+ *   - Anti-clipping (Rob: "clipping with too many sounds"): master chain is now glue compressor →
+ *     fast limiter → tanh soft-clip with a hard −1 dB ceiling (no oversampling: its filters
+ *     overshot to 0 dB in the self-test); layers auto-mix (each of k layers at
+ *     1/√k, eased) so stacking sounds gets fuller, not louder; crowd level lowered.
+ *   - Crowd blend: each layer's crowd goes through its own fast compressor + gentle high cut
+ *     (the "crowd bus"), which rounds off the needle-sharp peaks where hundreds of claps line
+ *     up, so it reads as one big overlapping wash like a real audience.
+ *   - Reverb: a generated room (makeImpulse) — pre-delay, early reflections, decay that
+ *     darkens over time, and a slap-back echo off the far wall for arena/stadium sizes.
+ *   - Room size also sets how late far-away people are heard (sound travels ~340 m/s) and,
+ *     with distance, how much of each person goes to the reverb (far = mostly room).
+ *   - Crowd roar: a murmur/"aah" bed of shaped noise that follows how many people clap.
+ *   - Whistles: occasional whistles and wolf-whistles from random seats while it's loud.
+ *   - Venue settings (setVenue) apply live to rounds already playing.
+ *   Memory: one convolver at a time (the old one is disconnected when the room changes);
+ *   per-person send nodes are freed with the person; roar nodes freed with the round;
+ *   whistle oscillators disconnect themselves on end and count toward the voice cap.
+ * 0.1.0 (2026-12-08) First version.
+ *   - A round = the original sound once, then a crowd of "people". Each person has their own
+ *     pitch, loudness, distance (muffling), stereo spot and clapping speed, so copies sound natural.
+ *   - Timeline: trickle (a few people, slower) → eruption (everyone joins) → sustain → die-down
+ *     (people drop out, stragglers last). "Until I press Stop" sustains forever.
+ *   - Rounds layer: each has its own output; any number can run at once.
+ *   - Stop = quick die-down; Cut = instant silence.
+ *   Memory: one buffer per round; per-person node chains are disconnected as soon as that person
+ *   finishes; every voice disconnects itself on end; a global voice cap (maxVoices) bounds CPU;
+ *   the scheduler timer only runs while rounds exist.
+ */
+(function (root) {
+  'use strict';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // Pure: phase lengths in seconds, measured from the moment the crowd starts.
+  function planTimeline(duration, untilStop) {
+    const ref = untilStop ? 15 : Math.max(2, duration);
+    let trickle = clamp(0.12 * ref, 1.0, 3), erupt = clamp(0.1 * ref, 0.7, 2.5), die = clamp(0.3 * ref, 1.6, 6);
+    if (!untilStop) {
+      const need = trickle + erupt + die;
+      if (need > ref) { const k = ref / need; trickle *= k; erupt *= k; die *= k; }
+    }
+    const D = untilStop ? Infinity : ref;
+    return { D, trickle, erupt, die, dieStart: untilStop ? Infinity : D - die };
+  }
+
+  // Pure: the crowd. rng() returns 0..1. variation 0..1.
+  function makeCrowd(n, variation, plan, soundLen, rng) {
+    const v = clamp(variation, 0, 1);
+    const gauss = () => { let s = 0; for (let i = 0; i < 4; i++) s += rng(); return (s - 2) / 0.577; };
+    const nTrickle = Math.max(2, Math.round(n * 0.05));
+    const people = [];
+    for (let i = 0; i < n; i++) {
+      const early = i < nTrickle;
+      const u = rng();
+      const join = early ? plan.trickle * (i / nTrickle) + rng() * 0.25
+                         : plan.trickle + plan.erupt * (1 - (1 - u) * (1 - u));
+      const leave = isFinite(plan.dieStart) ? plan.dieStart + plan.die * Math.pow(rng(), 1.7) : Infinity;
+      const dist = Math.pow(rng(), 0.7);
+      const clapHz = 3.4 + rng() * 2.6;
+      let interval = 1 / clapHz;
+      if (soundLen > interval * 0.9) interval = soundLen * (0.85 + 0.6 * rng()); // long noises repeat less often
+      people.push({
+        join, leave, early, interval, dist,
+        cents: clamp(gauss() * 140 * v, -420, 420),
+        gain: (1 - 0.7 * dist * (0.4 + 0.6 * v)) * (0.65 + 0.35 * rng()),
+        lp: Math.max(2200, 18000 * (1 - 0.85 * dist * v)),
+        pan: (rng() * 2 - 1) * (0.25 + 0.75 * v),
+        jitter: 0.1 * v + 0.02,
+        seat: rng(), // compared with the layer's density
+      });
+    }
+    return people;
+  }
+
+  // Pure: how much slower a person claps at time t (seconds from crowd start).
+  function slowdown(p, t) {
+    let m = 1;
+    if (p.early) m *= 1 + 0.7 * clamp(1 - (t - p.join) / 1.6, 0, 1); // first clappers start hesitant
+    if (isFinite(p.leave)) m *= 1 + 0.6 * clamp(1 - (p.leave - t) / 0.9, 0, 1); // tired at the end
+    return m;
+  }
+
+  // Pure: room numbers from size 0..1 (0 = small room, 1 = stadium).
+  function roomParams(size) {
+    const s = clamp(size, 0, 1);
+    return {
+      rt60: 0.35 + 4.4 * Math.pow(s, 1.3),        // seconds of decay
+      preDelay: 0.004 + 0.05 * s,                 // first wall
+      farDelay: 0.008 + 0.28 * Math.pow(s, 1.5),  // back row arrives this much later
+      damping: 0.25 + 0.6 * s,                    // big rooms lose highs faster
+      slap: s > 0.7 ? { t: 0.16 + 0.5 * (s - 0.7), g: 0.9 * (s - 0.7) } : null,
+    };
+  }
+
+  // Pure: stereo impulse response [L, R] for the room.
+  function makeImpulse(sr, size, rng) {
+    const P = roomParams(size);
+    const len = Math.round(sr * Math.min(6, P.preDelay + P.rt60 * 1.1));
+    const out = [new Float32Array(len), new Float32Array(len)];
+    const pre = Math.round(sr * P.preDelay);
+    for (let c = 0; c < 2; c++) {
+      const y = out[c];
+      // early reflections
+      for (let k = 0; k < 10; k++) {
+        const t = pre + Math.round(sr * (0.004 + rng() * (0.015 + 0.07 * size)));
+        if (t < len) y[t] += (rng() < 0.5 ? -1 : 1) * (0.35 + 0.5 * rng()) * (1 - k / 14);
+      }
+      // late tail: decaying noise through a one-pole lowpass that closes over time
+      let lp = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / sr;
+        const env = Math.exp(-6.9 * t / P.rt60) * Math.min(1, t / 0.02 + 0.2);
+        const cutoff = clamp(0.9 - P.damping * (t / P.rt60), 0.05, 0.9);
+        lp += cutoff * ((rng() * 2 - 1) - lp);
+        y[i] += lp * env * 0.6;
+      }
+      if (P.slap) { // far-wall echo: a smeared copy of the early burst
+        const st = pre + Math.round(sr * (P.slap.t + c * 0.007));
+        for (let i = 0; i < Math.round(sr * 0.03) && st + i < len; i++) y[st + i] += (rng() * 2 - 1) * P.slap.g * Math.exp(-i / (sr * 0.008));
+      }
+    }
+    return out;
+  }
+
+  let nextId = 1;
+  class Round {
+    constructor(engine, buffer, opts) {
+      this.id = nextId++;
+      this.engine = engine;
+      this.ctx = engine.ctx;
+      this.buffer = buffer;
+      this.name = opts.name || 'Sound ' + this.id;
+      this.source = opts.source || 'record';
+      const ctx = this.ctx, now = ctx.currentTime;
+      this.out = ctx.createGain();
+      this.out.connect(engine.layerBus);
+      this.send = ctx.createGain(); // this round's share of the reverb
+      this.send.connect(engine.reverbIn);
+      this.plan = planTimeline(opts.duration, opts.untilStop);
+      const L = buffer.duration;
+      this.startedAt = now;
+      this.originalEnd = now;
+      if (opts.playOriginal !== false) {
+        const s = ctx.createBufferSource(), sg = ctx.createGain();
+        sg.gain.value = 0.3;
+        s.buffer = buffer; s.connect(this.out); s.connect(sg); sg.connect(this.send); s.start(now + 0.02);
+        s.onended = () => { s.disconnect(); sg.disconnect(); };
+        this.originalEnd = now + 0.02 + L;
+      }
+      this.t0 = opts.playOriginal !== false ? now + 0.02 + Math.min(L, 0.6) + 0.12 : now + 0.02;
+      const rng = opts.rng || Math.random;
+      this.people = makeCrowd(Math.round(opts.crowd || 150), opts.variation ?? 0.6, this.plan, L, rng);
+      this.n = this.people.length;
+      // loudness normalisation: about the same perceived level for any crowd size / sound length
+      const avgRate = this.people.reduce((a, p) => a + 1 / p.interval, 0) / this.people.length;
+      const overlap = Math.max(1, this.people.length * avgRate * Math.min(L, 0.6));
+      this.crowdGain = ctx.createGain();
+      this.crowdGain.gain.value = clamp(1.1 / Math.sqrt(overlap), 0.03, 0.8);
+      // crowd bus: fast compressor tames lined-up transients, a gentle high cut takes the edge off
+      this.crowdComp = ctx.createDynamicsCompressor();
+      this.crowdComp.threshold.value = -20; this.crowdComp.knee.value = 12; this.crowdComp.ratio.value = 4;
+      this.crowdComp.attack.value = 0.002; this.crowdComp.release.value = 0.12;
+      this.crowdTone = ctx.createBiquadFilter();
+      this.crowdTone.type = 'highshelf'; this.crowdTone.frequency.value = 7000; this.crowdTone.gain.value = -3;
+      this.crowdMake = ctx.createGain(); this.crowdMake.gain.value = 1.6;
+      this.crowdGain.connect(this.crowdComp); this.crowdComp.connect(this.crowdTone); this.crowdTone.connect(this.crowdMake); this.crowdMake.connect(this.out);
+      this.crowdSend = ctx.createGain();
+      this.crowdSend.gain.value = this.crowdGain.gain.value;
+      this.crowdSend.connect(this.send);
+      this._makeRoar();
+      this.rng = rng;
+      this.state = 'playing';
+      this.events = 0;
+      this.clapping = 0;
+      this.density = 1; this.level = 1;
+    }
+    setDensity(d) { this.density = clamp(d, 0, 1); }
+    setLevel(l) { this.level = clamp(l, 0, 1.5); this.layerGain = null; } // re-applied by the auto-mix
+
+    _makeRoar() {
+      const ctx = this.ctx, e = this.engine;
+      const src = ctx.createBufferSource(); src.buffer = e.noise; src.loop = true;
+      src.loopStart = Math.random() * 1.5;
+      const g = ctx.createGain(); g.gain.value = 0;
+      const bands = [[260, 1.2, 1], [720, 2.5, 0.8], [1150, 3, 0.55], [2600, 2, 0.25]].map(([f, q, lvl]) => {
+        const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
+        const bg = ctx.createGain(); bg.gain.value = lvl;
+        src.connect(b); b.connect(bg); bg.connect(g); return [b, bg];
+      });
+      const rs = ctx.createGain(); rs.gain.value = 0.9;
+      g.connect(this.out); g.connect(rs); rs.connect(this.send);
+      src.start();
+      this.roar = { src, g, rs, bands, level: 0 };
+    }
+
+    _join(p, when) {
+      const ctx = this.ctx;
+      const g = ctx.createGain(), f = ctx.createBiquadFilter(), pan = ctx.createStereoPanner(), snd = ctx.createGain();
+      g.gain.value = p.gain; f.type = 'lowpass'; f.frequency.value = p.lp; f.Q.value = 0.5; pan.pan.value = p.pan;
+      snd.gain.value = 0.35 + 0.9 * p.dist; // far people are mostly heard through the room
+      g.connect(f); f.connect(pan); pan.connect(this.crowdGain); pan.connect(snd); snd.connect(this.crowdSend);
+      p.chain = { g, f, pan, snd };
+      p.next = when;
+      this._scheduleFade(p);
+    }
+    _scheduleFade(p) {
+      if (!p.chain || !isFinite(p.leave)) return;
+      const end = this.t0 + p.leave, gp = p.chain.g.gain;
+      gp.cancelScheduledValues(0);
+      gp.setValueAtTime(p.gain, Math.max(this.ctx.currentTime, end - 0.8));
+      gp.linearRampToValueAtTime(p.gain * 0.45, Math.max(this.ctx.currentTime + 0.01, end));
+    }
+    _free(p) {
+      if (p.chain) { for (const k of ['g', 'f', 'pan', 'snd']) p.chain[k].disconnect(); p.chain = null; }
+      p.done = true;
+    }
+
+    _whistle(when) {
+      const ctx = this.ctx, eng = this.engine, r = this.rng;
+      if (eng.voices >= eng.maxVoices) return;
+      const o = ctx.createOscillator(), g = ctx.createGain(), pan = ctx.createStereoPanner(), sg = ctx.createGain();
+      const base = 1500 + r() * 1300, dur = 0.35 + r() * 0.6, lvl = (0.05 + 0.08 * r()) * (1 - 0.6 * r());
+      const f = o.frequency;
+      f.setValueAtTime(base * 0.8, when);
+      if (r() < 0.4) { // wolf whistle: up-slide, gap, up-down
+        f.exponentialRampToValueAtTime(base * 1.25, when + 0.18);
+        f.setValueAtTime(base * 0.85, when + 0.3);
+        f.exponentialRampToValueAtTime(base * 1.3, when + 0.45);
+        f.exponentialRampToValueAtTime(base * 0.7, when + 0.75);
+      } else {
+        f.exponentialRampToValueAtTime(base * (1.1 + 0.3 * r()), when + dur * 0.4);
+        f.exponentialRampToValueAtTime(base * (0.9 + 0.2 * r()), when + dur);
+      }
+      const end = when + Math.max(dur, 0.8);
+      g.gain.setValueAtTime(0, when);
+      g.gain.linearRampToValueAtTime(lvl, when + 0.03);
+      g.gain.setValueAtTime(lvl, end - 0.08);
+      g.gain.linearRampToValueAtTime(0, end);
+      pan.pan.value = r() * 1.8 - 0.9; sg.gain.value = 0.6 + 0.6 * r();
+      o.connect(g); g.connect(pan); pan.connect(this.out); pan.connect(sg); sg.connect(this.send);
+      o.start(when); o.stop(end + 0.02);
+      eng.voices++;
+      o.onended = () => { eng.voices--; o.disconnect(); g.disconnect(); pan.disconnect(); sg.disconnect(); };
+    }
+
+    tick(horizon) {
+      const now = this.ctx.currentTime, eng = this.engine, L = this.buffer.duration, V = eng.venue;
+      const farDelay = roomParams(V.size).farDelay;
+      let alive = 0, clapping = 0;
+      for (const p of this.people) {
+        if (p.done) continue;
+        alive++;
+        const absJoin = this.t0 + p.join, absLeave = this.t0 + p.leave;
+        if (!p.chain && !p.left) {
+          if (absJoin > horizon) continue;
+          this._join(p, absJoin);
+        }
+        if (p.left) { if (now > p.freeAt) this._free(p); continue; }
+        const inDensity = p.seat < this.density;
+        if (now >= absJoin && inDensity) clapping++;
+        while (p.next < horizon) {
+          if (p.next >= absLeave) { p.left = true; p.freeAt = absLeave + L + farDelay + 0.3; break; }
+          if (inDensity && eng.voices < eng.maxVoices) {
+            const s = this.ctx.createBufferSource();
+            s.buffer = this.buffer;
+            s.playbackRate.value = Math.pow(2, (p.cents + (this.rng() - 0.5) * 30) / 1200);
+            s.connect(p.chain.g);
+            s.start(Math.max(p.next + p.dist * farDelay, now), this.rng() * 0.004);
+            eng.voices++; this.events++;
+            s.onended = () => { eng.voices--; s.disconnect(); };
+          }
+          const t = p.next - this.t0;
+          p.next += p.interval * slowdown(p, t) * (1 + (this.rng() * 2 - 1) * p.jitter) * (1.6 - 0.6 * this.density);
+        }
+      }
+      this.clapping = clapping;
+      // roar follows the crowd
+      if (this.roar) {
+        const frac = this.n ? clapping / this.n : 0;
+        const target = V.roar * Math.pow(frac, 0.8) * 0.22; // frac already reflects density
+        if (Math.abs(target - this.roar.level) > 0.002) {
+          this.roar.g.gain.setTargetAtTime(target, now, target > this.roar.level ? 0.35 : 0.6);
+          this.roar.level = target;
+        }
+      }
+      // whistles while it's loud
+      if (V.whistles > 0 && this.n && this.state === 'playing') {
+        const frac = clapping / this.n;
+        if (frac > 0.5 && this.rng() < V.whistles * 1.6 * 0.025 * frac) this._whistle(now + 0.05 + this.rng() * 0.05);
+      }
+      if (alive === 0 && now > this.originalEnd + 0.1) {
+        if (this.roar && this.roar.level > 0) { this.roar.g.gain.setTargetAtTime(0, now, 0.4); this.roar.level = 0; this.roarOffAt = now + 2; }
+        if (!this.roarOffAt || now > this.roarOffAt) this._finish();
+      }
+    }
+
+    // Quick die-down from now.
+    stop(seconds = 2.5) {
+      if (this.state !== 'playing') return;
+      this.state = 'stopping';
+      const rel = this.ctx.currentTime - this.t0;
+      for (const p of this.people) {
+        if (p.done || p.left) continue;
+        if (p.join > rel + 0.05) { this._free(p); continue; }
+        const nl = rel + 0.1 + seconds * Math.pow(this.rng(), 1.7);
+        if (nl < p.leave) { p.leave = nl; this._scheduleFade(p); }
+      }
+    }
+    // Silence now.
+    cut() {
+      const t = this.ctx.currentTime;
+      this.out.gain.setTargetAtTime(0, t, 0.02);
+      this.send.gain.setTargetAtTime(0, t, 0.02);
+      for (const p of this.people) if (!p.done) { p.left = true; p.freeAt = t + 0.15; p.leave = -1; }
+      this.originalEnd = Math.min(this.originalEnd, t);
+      if (this.roar) { this.roar.level = 0; this.roarOffAt = t + 0.2; }
+      this.state = 'stopping'; this.cutting = true;
+    }
+    _finish() {
+      if (this.state === 'done') return;
+      for (const p of this.people) this._free(p);
+      if (this.roar) {
+        const r = this.roar; r.src.stop(); r.src.disconnect(); r.g.disconnect(); r.rs.disconnect();
+        for (const [b, bg] of r.bands) { b.disconnect(); bg.disconnect(); }
+        this.roar = null;
+      }
+      this.crowdGain.disconnect(); this.crowdComp.disconnect(); this.crowdTone.disconnect(); this.crowdMake.disconnect(); this.crowdSend.disconnect(); this.out.disconnect(); this.send.disconnect();
+      this.people = []; this.state = 'done';
+    }
+    progress() {
+      const rel = this.ctx.currentTime - this.t0;
+      return isFinite(this.plan.D) ? clamp(rel / (this.plan.D + 0.5), 0, 1) : null;
+    }
+  }
+
+  class Engine {
+    constructor(ctx) {
+      this.ctx = ctx;
+      this.master = ctx.createGain();
+      // glue → limiter → soft clip. Nothing leaves louder than about −1 dBFS.
+      this.comp = ctx.createDynamicsCompressor();
+      this.comp.threshold.value = -22; this.comp.knee.value = 8; this.comp.ratio.value = 3;
+      this.comp.attack.value = 0.01; this.comp.release.value = 0.25;
+      this.makeup = ctx.createGain(); this.makeup.gain.value = 1.3;
+      this.limiter = ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -7; this.limiter.knee.value = 0; this.limiter.ratio.value = 20;
+      this.limiter.attack.value = 0.001; this.limiter.release.value = 0.08;
+      this.clip = ctx.createWaveShaper();
+      const curve = new Float32Array(2048);
+      for (let i = 0; i < curve.length; i++) { const x = i / (curve.length - 1) * 2 - 1; curve[i] = 0.89 * Math.tanh(x * 1.25) / Math.tanh(1.25); }
+      this.clip.curve = curve; this.clip.oversample = 'none'; // oversampling filters overshoot past the ceiling
+      this.duck = ctx.createGain();
+      this.layerBus = ctx.createGain();   // dry
+      this.reverbIn = ctx.createGain();   // sends
+      this.wet = ctx.createGain();
+      this.layerBus.connect(this.duck); this.wet.connect(this.duck);
+      this.duck.connect(this.comp); this.comp.connect(this.makeup); this.makeup.connect(this.limiter);
+      this.limiter.connect(this.clip); this.clip.connect(this.master); this.master.connect(ctx.destination);
+      // shared 3 s stereo noise for crowd roar
+      const n = ctx.createBuffer(2, ctx.sampleRate * 3, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = n.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      this.noise = n;
+      this.rounds = new Set();
+      this.voices = 0; this.maxVoices = 700;
+      this.timer = null; this.onchange = null;
+      this.venue = { size: 0.6, mix: 0.4, roar: 0.3, whistles: 0.15 };
+      this.convolver = null; this.roomSize = null;
+      this.setVenue(this.venue);
+    }
+    // size, mix, roar, whistles: 0..1. Rebuilds the room only when size changes.
+    setVenue(v) {
+      this.venue = { ...this.venue, ...v };
+      const V = this.venue, t = this.ctx.currentTime;
+      if (this.roomSize === null || Math.abs(V.size - this.roomSize) > 0.005) {
+        this.roomSize = V.size;
+        const [L, R] = makeImpulse(this.ctx.sampleRate, V.size, Math.random);
+        const ir = this.ctx.createBuffer(2, L.length, this.ctx.sampleRate);
+        ir.copyToChannel(L, 0); ir.copyToChannel(R, 1);
+        const conv = this.ctx.createConvolver();
+        conv.buffer = ir;
+        this.reverbIn.connect(conv); conv.connect(this.wet);
+        const old = this.convolver; this.convolver = conv;
+        if (old) { this.reverbIn.disconnect(old); setTimeout(() => old.disconnect(), 200); }
+      }
+      // more reverb → a bit less direct sound, like sitting further back
+      this.wet.gain.setTargetAtTime(V.mix * 0.9, t, 0.05);
+      this.layerBus.gain.setTargetAtTime(1 - 0.45 * V.mix, t, 0.05);
+    }
+    start(buffer, opts) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const r = new Round(this, buffer, opts);
+      this.rounds.add(r);
+      if (!this.timer) this.timer = setInterval(() => this._tick(), 25);
+      this._tick();
+      return r;
+    }
+    _tick() {
+      const horizon = this.ctx.currentTime + 0.12;
+      // auto-mix: k layers each at 1/sqrt(k), eased, so stacking adds fullness instead of clipping
+      let k = 0; for (const r of this.rounds) if (!r.cutting && r.state !== 'done') k++;
+      const lg = 1 / Math.sqrt(Math.max(1, k));
+      for (const r of this.rounds) {
+        if (r.cutting || r.state === 'done' || r.layerGain === lg) continue;
+        r.layerGain = lg;
+        const g = lg * r.level;
+        r.out.gain.setTargetAtTime(g, this.ctx.currentTime, 0.15); r.send.gain.setTargetAtTime(g, this.ctx.currentTime, 0.15);
+      }
+      for (const r of this.rounds) {
+        r.tick(horizon);
+        if (r.state === 'done') this.rounds.delete(r);
+      }
+      if (!this.rounds.size) { clearInterval(this.timer); this.timer = null; }
+      if (this.onchange) this.onchange();
+    }
+    stopAll() { for (const r of this.rounds) r.stop(); }
+    cutAll() { for (const r of this.rounds) r.cut(); }
+    busy() { for (const r of this.rounds) if (r.state !== 'done') return true; return false; }
+    setVolume(v) { this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03); }
+    setDuck(level) { this.duck.gain.setTargetAtTime(level, this.ctx.currentTime, 0.05); }
+  }
+
+  const api = { Engine, Round, planTimeline, makeCrowd, slowdown, roomParams, makeImpulse };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ApplausitEngine = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+/* Applausit — capture.js: microphone, rolling buffer and sound detector.
+ *
+ * Change log (newest first):
+ * 0.5.0 (2026-12-08) Worklet can come from window.APPLAUSIT_WORKLET_URL (single-file web build).
+ * 0.4.0 (2026-12-08) Detection tuning.
+ *   - Echo cancellation is now a setting, OFF by default: Chrome's echo canceller learned from
+ *     the app's own applause and kept muffling real claps afterwards ("stops working after a
+ *     bunch of layers"). The app already ignores the mic while its own applause plays.
+ *   - listenMaxLen: while auto-listening, a heard sound is cut off after about 1.5× the longest
+ *     tag example (was always up to 3 s), so a short clap is checked right away even if you keep
+ *     clapping. Listening also ends a sound after 0.22 s of quiet (was 0.3 s).
+ * 0.1.0 (2026-12-08) First version.
+ *   - Mic opened with echo cancellation ON, noise suppression and auto-gain OFF
+ *     (Chrome's noise suppression would erase claps).
+ *   - Rolling 8 s buffer (fixed size) so each sound keeps the room noise that came before it;
+ *     that room noise is the noise-reduction profile.
+ *   - Detector: adaptive noise floor; a sound starts when the level jumps above it and ends
+ *     after a short silence or a length limit. Used both for Record and for auto-detect.
+ *   Memory: the ring buffer is allocated once; segments are copied out and dropped by the caller.
+ */
+(function (root) {
+  'use strict';
+  class Capture {
+    constructor(ctx) {
+      this.ctx = ctx; this.sr = ctx.sampleRate;
+      this.ring = new Float32Array(this.sr * 8); this.written = 0;
+      this.floor = 1e-3; this.level = 0;
+      this.sensitivity = 0.6; // 0..1
+      this.echoCancel = false; // 0.4.0: off by default (see change log)
+      this.listenMaxLen = 3;   // 0.4.0: set from the tags' example lengths
+      this.mode = 'off'; // off | listen | record
+      this.seg = null; this.refractoryUntil = 0;
+      this.onsegment = null; // (samples, roomNoise, kind)
+      this.onlevel = null;
+      this.onrecordstart = null;
+    }
+    async open(deviceId) {
+      await this.close();
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: this.echoCancel, noiseSuppression: false, autoGainControl: false, channelCount: 1,
+      } });
+      // 0.5.0: the single-file web build supplies the worklet as a blob: URL
+      if (!this.moduleLoaded) { await this.ctx.audioWorklet.addModule(root.APPLAUSIT_WORKLET_URL || 'tap-worklet.js'); this.moduleLoaded = true; }
+      this.src = this.ctx.createMediaStreamSource(this.stream);
+      this.node = new AudioWorkletNode(this.ctx, 'applausit-tap', { numberOfOutputs: 1 });
+      this.sink = this.ctx.createGain(); this.sink.gain.value = 0;
+      this.src.connect(this.node); this.node.connect(this.sink); this.sink.connect(this.ctx.destination);
+      this.node.port.onmessage = e => this._chunk(e.data);
+    }
+    async close() {
+      if (this.node) { this.node.port.onmessage = null; this.node.disconnect(); this.node = null; }
+      if (this.src) { this.src.disconnect(); this.src = null; }
+      if (this.sink) { this.sink.disconnect(); this.sink = null; }
+      if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+    }
+    threshold() {
+      const dbAbove = 22 - 14 * this.sensitivity; // 22 dB (strict) .. 8 dB (sensitive)
+      return Math.max(this.floor * Math.pow(10, dbAbove / 20), Math.pow(10, -52 / 20));
+    }
+    copy(fromAbs, toAbs) {
+      const n = Math.max(0, toAbs - fromAbs), out = new Float32Array(n), R = this.ring.length;
+      fromAbs = Math.max(fromAbs, this.written - R);
+      for (let i = 0; i < n; i++) { const a = fromAbs + i; if (a < this.written) out[i] = this.ring[a % R]; }
+      return out;
+    }
+    startRecord() { this.mode = 'record'; this.seg = null; this.recordStartedAt = this.written; }
+    finishRecordNow() { if (this.mode === 'record' && this.seg) this._end('manual'); }
+    cancelRecord() { this.seg = null; }
+    _chunk(x) {
+      const R = this.ring.length;
+      let s = 0;
+      for (let i = 0; i < x.length; i++) { this.ring[(this.written + i) % R] = x[i]; s += x[i] * x[i]; }
+      const startAbs = this.written;
+      this.written += x.length;
+      const rms = Math.sqrt(s / x.length);
+      this.level = rms;
+      if (this.onlevel) this.onlevel(rms);
+      const th = this.threshold();
+      if (!this.seg) {
+        if (rms < th) this.floor = this.floor * 0.97 + Math.max(rms, 1e-5) * 0.03;
+        if (this.mode === 'off' || this.written < this.refractoryUntil) return;
+        if (rms >= th) {
+          this.seg = { start: Math.max(0, startAbs - Math.round(this.sr * 0.03)), lastLoud: this.written, onsetAbs: startAbs };
+          if (this.mode === 'record' && this.onrecordstart) this.onrecordstart();
+        } else if (this.mode === 'record' && this.written - this.recordStartedAt > this.sr * 6) {
+          this.mode = 'listen-or-off'; if (this.onsegment) this.onsegment(null, null, 'timeout');
+        }
+        return;
+      }
+      if (rms >= th * 0.5) this.seg.lastLoud = this.written;
+      const silence = (this.written - this.seg.lastLoud) / this.sr;
+      const len = (this.written - this.seg.start) / this.sr;
+      const maxLen = this.mode === 'record' ? 4 : this.listenMaxLen;
+      if (silence > (this.mode === 'record' ? 0.45 : 0.22) || len > maxLen) this._end(this.mode);
+    }
+    _end(kind) {
+      const seg = this.seg; this.seg = null;
+      const sound = this.copy(seg.start, this.written);
+      const roomFrom = Math.max(this.written - this.ring.length + 1, seg.onsetAbs - Math.round(this.sr * 0.6));
+      const room = this.copy(roomFrom, Math.max(roomFrom, seg.onsetAbs - Math.round(this.sr * 0.05)));
+      this.refractoryUntil = this.written + Math.round(this.sr * 0.15);
+      if (this.onsegment) this.onsegment(sound, room, kind === 'manual' ? 'record' : kind);
+    }
+  }
+  root.ApplausitCapture = Capture;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+/* Applausit — app.js: UI, settings, tags and wiring.
+ *
+ * Change log (newest first):
+ * 0.5.0 (2026-12-08) Web version + sound kit.
+ *   - Same code runs as the Mac app, as a claude.ai artifact (no microphone there: the viewer
+ *     blocks it) and as a plain web page (GitHub Pages, microphone works).
+ *     body.desktop = Mac app; body.no-mic hides Record, Auto-listen and tags when the page
+ *     can't use a microphone.
+ *   - Sound kit (Clap, Snap, Stomp, Woo, Whistle from sounds.js) and "Load a sound…" (file
+ *     picker or drag and drop onto the stage) on every version. Loaded files are trimmed,
+ *     cleaned, enhanced and capped at 6 s.
+ *   - Works without storage: settings fall back to defaults, tags to memory, if the browser
+ *     refuses localStorage/IndexedDB. Audio starts on the first click (browser rule).
+ * 0.4.0 (2026-12-08) Auto-detect that works in a real room.
+ *   - Each heard sound is split into hits (DSP.splitEvents) and every hit is compared, plus the
+ *     whole sound (for long tags like a "woo"); the best score wins.
+ *   - Per-tag threshold: with 2+ examples a tag accepts anything at least about as close as its
+ *     own examples are to each other (never stricter than the slider, never below 45).
+ *   - Default strictness 62 (was 72); a saved 72 from an older version moves to 62 once.
+ *   - Ignores the mic for 1.5 s after the app's own applause ends (reverb tail), unless
+ *     "Keep listening while applause plays" is on.
+ *   - "+ Last heard" on each tag saves the last heard sound as a new example — the quick way to
+ *     teach it a sound it missed.
+ *   - Settings: "Echo cancellation" (off by default) and the mic reopens when it changes.
+ * 0.3.1 (2026-12-08) Reports "last heard" (tag, score, ✓ if it triggered, time) to the menus so
+ *   background detection is visible without opening the window.
+ * 0.3.0 (2026-12-08) Menu bar + background.
+ *   - Listens for menu-bar commands (record, listen, stop, cut, again, preset, settings) and
+ *     reports state (listening, recording, playing, layers, preset) so the 👏 menu and the
+ *     power blocker stay in sync. State is only sent when it changes.
+ *   - Tag matching and applause work with the window hidden (main process keeps the app awake).
+ * 0.2.0 (2026-12-08) Venue + Enhance.
+ *   - Venue panel under Layers: presets (Small room … Stadium), room size, reverb, crowd roar,
+ *     whistles. Changes apply live, also to rounds already playing.
+ *   - Enhance (Settings → Recording, on by default): studio-style polish on each captured sound.
+ *     Tag matching still uses the un-enhanced sound so tags recorded in 0.1.0 keep matching.
+ *   - Each layer card has its own Density (how many people make that sound, and how often) and
+ *     Level slider, live. Cards are now kept and updated in place instead of redrawn.
+ *   - Self-test also runs Arena with roar + whistles and reports the output peak (clipping check).
+ * 0.1.0 (2026-12-08) First version.
+ *   - Record (Space): waits for a noise, stops on its own when the noise ends, cleans it
+ *     (noise reduction from the room sound just before it + tight trim) and starts a round.
+ *     Record again any time to layer another round on top.
+ *   - Settings: length (15 s default) or until Stop, crowd size, natural variation, play-first,
+ *     volume, mic, noise reduction, ducking while recording, mic sensitivity, accessibility.
+ *   - Tags: record examples of a sound; with Auto-listen on, a matching live sound starts a
+ *     round using the live sound itself. Auto-listen pauses while applause plays unless
+ *     "Keep listening while applause plays" is on (stops the app triggering itself).
+ *   - Mic only opens while recording/listening and closes 20 s after the last recording.
+ *   - ?selftest=N runs N short rounds + N fingerprint matches and reports memory (memory check).
+ *   Memory: tag example audio lives in IndexedDB, not kept in RAM beyond the tag list;
+ *   timers are cleared; captured segments are dropped after use.
+ */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const DSP = window.ApplausitDSP, { Engine } = window.ApplausitEngine;
+  // 0.5.0: where are we running?
+  const IS_DESKTOP = !!(window.applausit && window.applausit.sendState);
+  const MIC_BLOCKED = !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
+    (document.featurePolicy && !document.featurePolicy.allowsFeature('microphone'));
+  document.body.classList.toggle('desktop', IS_DESKTOP);
+  document.body.classList.toggle('no-mic', !!MIC_BLOCKED);
+
+  // ---------- settings ----------
+  const DEFAULTS = { duration: 15, untilStop: false, crowd: 150, variation: 60, playOriginal: true, volume: 85,
+    device: '', noiseReduction: 70, duck: 25, sensitivity: 60, listen: false, listenDuring: false, match: 62, echoCancel: false, matchV: 2,
+    cooldown: 2.5, bigText: false, contrast: false, calm: false,
+    roomSize: 60, reverb: 40, roar: 30, whistles: 15, enhanceOn: true, enhance: 60 };
+  const PRESETS = { room: [10, 15, 10, 0], theater: [40, 30, 25, 10], hall: [60, 40, 30, 15], arena: [82, 48, 45, 30], stadium: [100, 52, 60, 40] };
+  let S = { ...DEFAULTS };
+  try { S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('applausit.settings') || '{}') }; } catch {}
+  const save = () => { try { localStorage.setItem('applausit.settings', JSON.stringify(S)); } catch {} };
+  if ((S.matchV || 1) < 2) { if (S.match === 72) S.match = 62; S.matchV = 2; save(); } // 0.4.0 one-time move to the new scale
+
+  // ---------- audio ----------
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  const engine = new Engine(ctx);
+  const cap = new window.ApplausitCapture(ctx);
+  const DSP_SR = ctx.sampleRate;
+  engine.setVolume(S.volume / 100);
+  cap.sensitivity = S.sensitivity / 100;
+  cap.echoCancel = !!S.echoCancel;
+
+  let micOpen = false, micCloseTimer = null, lastBuffer = null, lastName = '';
+  let target = null; // null = make applause; {tagId} = save as tag example
+  const lastTrigger = new Map();
+
+  async function ensureMic() {
+    clearTimeout(micCloseTimer);
+    if (micOpen) return true;
+    try { await cap.open(S.device); micOpen = true; refreshDevices(); return true; }
+    catch (e) { setStatus('Microphone blocked. Allow Applausit in System Settings → Privacy & Security → Microphone.'); return false; }
+  }
+  function maybeCloseMic() {
+    clearTimeout(micCloseTimer);
+    if (S.listen) return;
+    micCloseTimer = setTimeout(() => { if (!S.listen && cap.mode !== 'record') { cap.close(); micOpen = false; cap.mode = 'off'; } }, 20000);
+  }
+  function restoreMode() {
+    cap.mode = S.listen ? 'listen' : 'off';
+    engine.setDuck(1);
+    $('recordBtn').classList.remove('armed', 'hearing');
+    $('recordBtn').querySelector('.label').textContent = 'Record';
+    maybeCloseMic();
+  }
+
+  function toBuffer(samples) {
+    const b = ctx.createBuffer(1, samples.length, DSP_SR);
+    b.copyToChannel(samples, 0);
+    return b;
+  }
+  function clean(sound, room) { return DSP.cleanSound(sound, room, DSP_SR, S.noiseReduction / 100); }
+  function polish(cleaned) { return S.enhanceOn ? DSP.enhance(cleaned, DSP_SR, S.enhance / 100) : cleaned; }
+  function roundOpts(name, source) {
+    return { name, source, duration: S.duration, untilStop: S.untilStop, crowd: S.crowd,
+      variation: S.variation / 100, playOriginal: S.playOriginal };
+  }
+  function applaud(buf, name, source) {
+    lastBuffer = buf; lastName = name; $('replayBtn').disabled = false;
+    engine.start(buf, roundOpts(name, source));
+  }
+
+  let soundCount = 0;
+  cap.onrecordstart = () => { $('recordBtn').classList.add('hearing'); setStatus('Hearing it…'); };
+  cap.onsegment = async (sound, room, kind) => {
+    if (kind === 'timeout') { setStatus("Didn't hear anything. Try again a little louder."); target = null; restoreMode(); return; }
+    if (kind === 'record') {
+      const cleaned = clean(sound, room);
+      const t = target; target = null; restoreMode();
+      if (cleaned.length < DSP_SR * 0.01) { setStatus('That was too quiet to use. Try again.'); return; }
+      if (t) { await addExample(t.tagId, cleaned); return; }
+      soundCount++;
+      applaud(toBuffer(polish(cleaned)), 'Sound ' + soundCount, 'record');
+      setStatus('👏 Applause! Record again to layer another sound.');
+      return;
+    }
+    if (kind === 'listen') onHeard(sound, room);
+  };
+
+  // ---------- auto-detect ----------
+  let tags = [];
+  // Each tag's pass mark: the slider, or a bit below how alike its own examples are (if lower).
+  function tagThreshold(t) {
+    if (t.examples.length < 2) return S.match;
+    let minPair = 100;
+    for (let i = 0; i < t.examples.length; i++) for (let j = i + 1; j < t.examples.length; j++)
+      minPair = Math.min(minPair, DSP.similarity(t.examples[i].fp, t.examples[j].fp));
+    return Math.max(45, Math.min(S.match, minPair - 6));
+  }
+  var lastHeardSound = null; // the most recent heard hit (cleaned), for "+ Last heard"
+  var busyUntil = 0;          // performance.now() until which our own applause/tail blocks the mic
+  function onHeard(sound, room) {
+    if (!S.listen || !tags.some(t => t.enabled && t.examples.length)) return;
+    if (!S.listenDuring && (engine.busy() || performance.now() < busyUntil)) return;
+    const cleaned = clean(sound, room);
+    if (cleaned.length < DSP_SR * 0.01) return;
+    // candidates: each separate hit, plus the whole sound
+    const cands = [];
+    for (const [a, b] of DSP.splitEvents(cleaned, DSP_SR)) {
+      const ev = DSP.trimTight(cleaned.slice(a, b), DSP_SR);
+      if (ev.length >= DSP_SR * 0.01) cands.push(ev);
+    }
+    cands.push(cleaned);
+    let best = null, bestSim = 0, bestSound = cleaned;
+    for (const c of cands) {
+      const fp = DSP.fingerprint(c, DSP_SR);
+      for (const t of tags) {
+        if (!t.enabled) continue;
+        for (const ex of t.examples) { const sim = DSP.similarity(fp, ex.fp); if (sim > bestSim) { bestSim = sim; best = t; bestSound = c; } }
+      }
+    }
+    lastHeardSound = bestSound; renderLastHeardButtons();
+    const need = best ? tagThreshold(best) : S.match;
+    const hit = best && bestSim >= need;
+    $('lastHeard').textContent = `Last heard: ${best ? best.name : '—'} · match ${bestSim.toFixed(0)} (needs ${need.toFixed(0)})${hit ? ' ✓' : ''}`;
+    lastHeardMenu = `${best ? best.name : 'unknown sound'} · ${bestSim.toFixed(0)}/${need.toFixed(0)}${hit ? ' ✓' : ' (too different)'} · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+    reportState();
+    if (!hit) return;
+    const now = performance.now();
+    if (now - (lastTrigger.get(best.id) || 0) < S.cooldown * 1000) return;
+    lastTrigger.set(best.id, now);
+    applaud(toBuffer(polish(cleaned)), best.name + ' (heard)', 'auto');
+    setStatus(`Heard “${best.name}” 👏`);
+    const li = document.querySelector(`[data-tag="${best.id}"]`); if (li) { li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); }
+  }
+  function renderLastHeardButtons() { document.querySelectorAll('[data-lastheard]').forEach(b => { b.disabled = !lastHeardSound; }); }
+  // Cut heard sounds off at about 1.5× the longest example, so short sounds are checked quickly.
+  function updateListenLen() {
+    let longest = 0;
+    for (const t of tags) if (t.enabled) for (const e of t.examples) longest = Math.max(longest, (e.n || 0) / (e.sr || DSP_SR));
+    cap.listenMaxLen = longest ? Math.min(3, Math.max(0.35, longest * 1.5 + 0.15)) : 3;
+  }
+
+  // ---------- tag storage (IndexedDB) ----------
+  // IndexedDB if the browser allows it, otherwise a memory-only store (0.5.0).
+  const memTags = new Map();
+  const dbp = new Promise(res => {
+    try {
+      const r = indexedDB.open('applausit', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('tags', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+    } catch { res(null); }
+  });
+  async function dbAll() { const db = await dbp; if (!db) return [...memTags.values()]; return new Promise(res => { const q = db.transaction('tags').objectStore('tags').getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); }
+  async function dbPut(t) { const db = await dbp; if (!db) { memTags.set(t.id, t); return; } return new Promise(res => { const tx = db.transaction('tags', 'readwrite'); tx.objectStore('tags').put(t); tx.oncomplete = res; tx.onerror = res; }); }
+  async function dbDel(id) { const db = await dbp; if (!db) { memTags.delete(id); return; } return new Promise(res => { const tx = db.transaction('tags', 'readwrite'); tx.objectStore('tags').delete(id); tx.oncomplete = res; tx.onerror = res; }); }
+
+  async function loadTags() {
+    tags = (await dbAll()).map(t => ({ ...t, examples: t.examples.map(e => ({ fp: e.fp, sr: e.sr, n: e.samples ? e.samples.length : 0 })) }));
+    renderTags(); updateListenLen();
+  }
+  async function addExample(tagId, samples) {
+    const all = await dbAll(), t = all.find(x => x.id === tagId);
+    if (!t) return;
+    t.examples.push({ fp: DSP.fingerprint(samples, DSP_SR), sr: DSP_SR, samples });
+    if (t.examples.length > 8) t.examples.shift();
+    await dbPut(t); await loadTags();
+    setStatus(`Saved an example for “${t.name}” (${t.examples.length}). 2–3 examples work best.`);
+  }
+  async function playExample(tagId) {
+    const t = (await dbAll()).find(x => x.id === tagId);
+    const ex = t && t.examples[t.examples.length - 1];
+    if (!ex) return;
+    const b = ctx.createBuffer(1, ex.samples.length, ex.sr); b.copyToChannel(ex.samples, 0);
+    const s = ctx.createBufferSource(); s.buffer = b; s.connect(engine.layerBus); s.start(); s.onended = () => s.disconnect();
+  }
+  function renderTags() {
+    const ul = $('tags'); ul.textContent = '';
+    if (!tags.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'No tags yet. Name one, add it, then record 2–3 examples.'; ul.append(li); return; }
+    for (const t of tags) {
+      const li = document.createElement('li'); li.dataset.tag = t.id;
+      const en = document.createElement('input'); en.type = 'checkbox'; en.checked = t.enabled; en.setAttribute('aria-label', 'Use ' + t.name);
+      en.onchange = async () => { const all = await dbAll(); const x = all.find(y => y.id === t.id); x.enabled = en.checked; await dbPut(x); await loadTags(); };
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = `${t.name} · ${t.examples.length} example${t.examples.length === 1 ? '' : 's'}`;
+      const rec = btn('● Record example', () => recordFor(t.id));
+      const fromHeard = btn('+ Last heard', async () => { if (lastHeardSound) { await addExample(t.id, lastHeardSound); } });
+      fromHeard.dataset.lastheard = '1'; fromHeard.disabled = !lastHeardSound; fromHeard.title = 'Save the last sound it heard as an example of this tag';
+      const play = btn('▶', () => playExample(t.id)); play.setAttribute('aria-label', 'Play last example'); play.disabled = !t.examples.length;
+      const del = btn('Delete', async () => { await dbDel(t.id); await loadTags(); });
+      const need = document.createElement('span'); need.className = 'muted'; need.textContent = t.examples.length > 1 ? `passes at ${tagThreshold(t).toFixed(0)}` : '';
+      li.append(en, nm, need, rec, fromHeard, play, del); ul.append(li);
+    }
+  }
+  function btn(txt, fn) { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.onclick = fn; return b; }
+  $('addTag').onclick = async () => {
+    const name = $('tagName').value.trim() || 'Tag ' + (tags.length + 1);
+    const id = 't' + Date.now().toString(36);
+    await dbPut({ id, name, enabled: true, examples: [], created: Date.now() });
+    $('tagName').value = ''; await loadTags(); recordFor(id);
+  };
+  async function recordFor(tagId) {
+    target = { tagId };
+    await startRecording('Make the sound for this tag…');
+  }
+
+  // ---------- record button ----------
+  async function startRecording(msg) {
+    if (ctx.state === 'suspended') await ctx.resume();
+    if (!(await ensureMic())) { target = null; return; }
+    cap.startRecord();
+    engine.setDuck(S.duck / 100);
+    $('recordBtn').classList.add('armed');
+    $('recordBtn').querySelector('.label').textContent = 'Listening';
+    setStatus(msg || 'Make your noise…');
+  }
+  function toggleRecord() {
+    if (cap.mode === 'record') {
+      if (cap.seg) cap.finishRecordNow();
+      else { cap.cancelRecord(); target = null; restoreMode(); setStatus('Cancelled.'); }
+    } else startRecording();
+  }
+  $('recordBtn').onclick = toggleRecord;
+  $('stopBtn').onclick = () => engine.stopAll();
+  $('cutBtn').onclick = () => engine.cutAll();
+  $('replayBtn').onclick = () => { if (lastBuffer) engine.start(lastBuffer, roundOpts(lastName + ' again', 'replay')); };
+
+  // ---------- sound kit + load a sound (0.5.0) ----------
+  const kitCount = {};
+  for (const [id, label] of window.ApplausitSounds.LIST) {
+    const b = btn(label, async () => {
+      if (ctx.state === 'suspended') await ctx.resume();
+      const x = window.ApplausitSounds.make(id, DSP_SR);
+      kitCount[id] = (kitCount[id] || 0) + 1;
+      applaud(toBuffer(polish(x)), label + (kitCount[id] > 1 ? ' ' + kitCount[id] : ''), 'kit');
+      setStatus(`👏 ${label}! Add more sounds to layer them.`);
+    });
+    $('kitButtons').append(b);
+  }
+  async function loadSound(file) {
+    if (!file) return;
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+      const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+      const n = buf.length, mono = new Float32Array(n);
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels; }
+      let x = DSP.cleanSound(mono, null, DSP_SR, 0);         // trim + normalize (no room sample for files)
+      if (x.length > DSP_SR * 6) x = DSP.trimTight(x.slice(0, DSP_SR * 6), DSP_SR);
+      if (x.length < DSP_SR * 0.01) { setStatus('That file seems to be silent.'); return; }
+      const name = file.name.replace(/\.[^.]+$/, '').slice(0, 30) || 'Loaded sound';
+      applaud(toBuffer(polish(x)), name, 'file');
+      setStatus(`👏 ${name}! Press Again to reuse it, or add more sounds.`);
+    } catch (e) { setStatus("Couldn't read that file. Try a WAV, MP3 or M4A."); }
+  }
+  $('loadFile').onchange = e => { loadSound(e.target.files[0]); e.target.value = ''; };
+  const stage = document.querySelector('.stage');
+  stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('dragging'); });
+  stage.addEventListener('dragleave', () => stage.classList.remove('dragging'));
+  stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('dragging'); loadSound(e.dataTransfer.files[0]); });
+  document.addEventListener('pointerdown', () => { if (ctx.state === 'suspended') ctx.resume(); }, { once: true });
+  if (MIC_BLOCKED) setStatus('Pick a sound below, or load a recording, and the crowd takes it from there.');
+
+  // ---------- auto-listen ----------
+  async function setListen(on) {
+    S.listen = on; save();
+    $('listen').checked = on;
+    $('listenBtn').setAttribute('aria-pressed', String(on));
+    $('listenBtn').textContent = on ? '👂 Auto-listen on' : '👂 Auto-listen off';
+    if (on) { if (await ensureMic()) { if (cap.mode !== 'record') cap.mode = 'listen'; } else setListen(false); }
+    else if (cap.mode === 'listen') { cap.mode = 'off'; maybeCloseMic(); }
+    reportState();
+    if (on && !tags.some(t => t.examples.length)) setStatus('Auto-listen is on, but no tags have examples yet. Add one in Settings.');
+  }
+  $('listenBtn').onclick = () => setListen(!S.listen);
+
+  // ---------- layers view ----------
+  let lastRender = 0;
+  engine.onchange = () => { const t = performance.now(); if (t - lastRender > 120) { lastRender = t; renderLayers(); reportState(); } };
+  setInterval(reportState, 1000); // catches the last round ending (the engine timer stops then)
+  // Layer cards are built once per round and updated in place (so sliders keep working while dragged).
+  const layerEls = new Map();
+  function layerCard(r) {
+    const li = document.createElement('li'); li.className = 'layer';
+    const name = document.createElement('span'); name.className = 'lname';
+    const stop = btn('Stop', () => r.stop());
+    const bar = document.createElement('div'); bar.className = 'bar';
+    const fill = document.createElement('div'); bar.append(fill);
+    const mk = (label, min, max, val, fmt, on) => {
+      const l = document.createElement('label'); l.className = 'lslider';
+      const t = document.createElement('span'); const o = document.createElement('output');
+      const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = 5; i.value = val;
+      i.setAttribute('aria-label', label + ' for ' + r.name);
+      t.textContent = label + ' '; o.textContent = fmt(val); t.append(o);
+      i.oninput = () => { o.textContent = fmt(+i.value); on(+i.value); };
+      l.append(t, i); return l;
+    };
+    const dens = mk('Density', 0, 100, 100, v => v + '%', v => r.setDensity(v / 100));
+    const lvl = mk('Level', 0, 150, 100, v => v + '%', v => r.setLevel(v / 100));
+    const sliders = document.createElement('div'); sliders.className = 'lsliders'; sliders.append(dens, lvl);
+    li.append(name, stop, sliders, bar);
+    return { li, name, fill };
+  }
+  function renderLayers() {
+    const ul = $('layers');
+    let total = 0;
+    for (const [r, el] of layerEls) if (r.state === 'done' || !engine.rounds.has(r)) { el.li.remove(); layerEls.delete(r); }
+    for (const r of engine.rounds) {
+      if (r.state === 'done') continue;
+      let el = layerEls.get(r);
+      if (!el) { el = layerCard(r); layerEls.set(r, el); ul.append(el.li); }
+      total += r.clapping || 0;
+      el.name.textContent = `${r.name} — ${r.clapping || 0} clapping${r.state === 'stopping' ? ' · dying down' : ''}`;
+      const p = r.progress(); el.fill.style.width = p === null ? '100%' : (p * 100).toFixed(1) + '%';
+    }
+    let empty = ul.querySelector('.empty');
+    if (!layerEls.size && !empty) { empty = document.createElement('li'); empty.className = 'muted empty'; empty.textContent = 'Nothing playing.'; ul.append(empty); }
+    if (layerEls.size && empty) empty.remove();
+    $('clapCount').textContent = total ? `· ${total} people clapping` : '';
+  }
+
+  // ---------- meter ----------
+  const toPct = v => Math.max(0, Math.min(100, (20 * Math.log10(v + 1e-9) + 60) / 60 * 100));
+  let meterRaf = 0;
+  cap.onlevel = () => { if (!meterRaf) meterRaf = requestAnimationFrame(() => { meterRaf = 0; $('meterFill').style.width = toPct(cap.level) + '%'; $('meterTh').style.left = toPct(cap.threshold()) + '%'; }); };
+
+  // ---------- settings UI ----------
+  const fmt = { roomSize: v => v + '%', reverb: v => v + '%', roar: v => v + '%', whistles: v => v + '%', enhance: v => v + '%', duration: v => v + ' s', crowd: v => v + ' people', variation: v => v + '%', volume: v => v + '%', noiseReduction: v => v + '%', duck: v => v + '%', sensitivity: v => v + '%', match: v => v + '', cooldown: v => v + ' s' };
+  const outs = { roomSize: 'roomOut', reverb: 'revOut', roar: 'roarOut', whistles: 'whOut', enhance: 'enhOut', duration: 'durOut', crowd: 'crowdOut', variation: 'varOut', volume: 'volOut', noiseReduction: 'nrOut', duck: 'duckOut', sensitivity: 'sensOut', match: 'matchOut', cooldown: 'coolOut' };
+  for (const k of Object.keys(outs)) {
+    const el = $(k); el.value = S[k]; $(outs[k]).textContent = fmt[k](S[k]);
+    el.oninput = () => { S[k] = Number(el.value); $(outs[k]).textContent = fmt[k](S[k]); save(); apply(); };
+  }
+  $('echoCancel').checked = S.echoCancel;
+  $('echoCancel').onchange = async () => { S.echoCancel = $('echoCancel').checked; cap.echoCancel = S.echoCancel; save(); if (micOpen) { micOpen = false; await ensureMic(); if (S.listen && cap.mode !== 'record') cap.mode = 'listen'; } };
+  for (const k of ['enhanceOn', 'untilStop', 'playOriginal', 'listenDuring', 'bigText', 'contrast', 'calm']) {
+    const el = $(k); el.checked = S[k]; el.onchange = () => { S[k] = el.checked; save(); apply(); };
+  }
+  $('listen').checked = S.listen; $('listen').onchange = () => setListen($('listen').checked);
+  let venueTimer = 0;
+  function applyVenue() {
+    clearTimeout(venueTimer); // rebuilding the room is the heavy part; wait until the slider rests
+    venueTimer = setTimeout(() => engine.setVenue({ size: S.roomSize / 100, mix: S.reverb / 100, roar: S.roar / 100, whistles: S.whistles / 100 }), 120);
+    const match = Object.entries(PRESETS).find(([, v]) => v[0] === S.roomSize && v[1] === S.reverb && v[2] === S.roar && v[3] === S.whistles);
+    document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', String(!!match && b.dataset.preset === match[0])));
+  }
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+    [S.roomSize, S.reverb, S.roar, S.whistles] = PRESETS[b.dataset.preset];
+    for (const k of ['roomSize', 'reverb', 'roar', 'whistles']) { $(k).value = S[k]; $(outs[k]).textContent = fmt[k](S[k]); }
+    save(); applyVenue(); reportState();
+  });
+  function apply() {
+    engine.setVolume(S.volume / 100); cap.sensitivity = S.sensitivity / 100;
+    applyVenue(); $('enhance').disabled = !S.enhanceOn;
+    $('duration').disabled = S.untilStop;
+    document.body.classList.toggle('big', S.bigText); document.body.classList.toggle('contrast', S.contrast); document.body.classList.toggle('calm', S.calm);
+  }
+  async function refreshDevices() {
+    const sel = $('device'), devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    sel.textContent = '';
+    const def = new Option('System default', ''); sel.append(def);
+    devs.forEach((d, i) => { if (d.deviceId !== 'default') sel.append(new Option(d.label || 'Microphone ' + (i + 1), d.deviceId)); });
+    sel.value = S.device;
+  }
+  $('device').onchange = async () => { S.device = $('device').value; save(); if (micOpen) { micOpen = false; await ensureMic(); if (S.listen && cap.mode !== 'record') cap.mode = 'listen'; } };
+  $('settingsBtn').onclick = () => { refreshDevices(); $('settings').showModal(); };
+  $('version').textContent = 'Applausit ' + ((window.applausit && window.applausit.version) || window.APPLAUSIT_VERSION || '') + (IS_DESKTOP ? '' : ' (web)');
+
+  function setStatus(t) { $('status').textContent = t; reportState(); }
+
+  // ---------- menu bar link (0.3.0) ----------
+  var lastState = ''; // var: setStatus may run before this line is reached
+  var lastHeardMenu = '';
+  function reportState() {
+    if (!window.applausit || !window.applausit.sendState) return;
+    let layers = 0; for (const r of engine.rounds) if (r.state !== 'done') layers++;
+    if (layers) busyUntil = performance.now() + 1500; // reverb tail grace for auto-listen
+    const match = Object.entries(PRESETS).find(([, v]) => v[0] === S.roomSize && v[1] === S.reverb && v[2] === S.roar && v[3] === S.whistles);
+    const st = { listening: !!S.listen, recording: cap.mode === 'record', playing: layers > 0, layers, preset: match ? match[0] : null, lastHeard: lastHeardMenu };
+    const key = JSON.stringify(st);
+    if (key !== lastState) { lastState = key; window.applausit.sendState(st); }
+  }
+  if (window.applausit && window.applausit.onCommand) window.applausit.onCommand((cmd, arg) => {
+    if (cmd === 'record') toggleRecord();
+    else if (cmd === 'listen') setListen(!!arg);
+    else if (cmd === 'stop') engine.stopAll();
+    else if (cmd === 'cut') engine.cutAll();
+    else if (cmd === 'again') $('replayBtn').click();
+    else if (cmd === 'preset') { const b = document.querySelector(`[data-preset="${arg}"]`); if (b) b.click(); }
+    else if (cmd === 'settings') $('settingsBtn').click();
+    reportState();
+  });
+
+  document.addEventListener('keydown', e => {
+    if ($('settings').open || e.target.matches('input, select, textarea')) return;
+    if (e.code === 'Space') { if (MIC_BLOCKED) return; e.preventDefault(); toggleRecord(); }
+    else if (e.key === 's' || e.key === 'S') engine.stopAll();
+    else if (e.key === 'Escape') engine.cutAll();
+    else if (e.key === 'r' || e.key === 'R') $('replayBtn').click();
+    else if ((e.key === 'l' || e.key === 'L') && !MIC_BLOCKED) setListen(!S.listen);
+    else if (e.key === ',') $('settingsBtn').click();
+  });
+
+  apply(); loadTags().then(() => { if (S.listen && !MIC_BLOCKED) setListen(true); });
+
+  // ---------- memory self-test (?selftest=N) ----------
+  const st = new URLSearchParams(location.search).get('selftest');
+  if (st) selftest(Number(st) || 5);
+  async function selftest(n) {
+    // clipping check: measure the output peak (volume stays at 100% for the measurement, then
+    // the master is muted after the analyser so nothing is heard)
+    await new Promise(res => setTimeout(res, 250)); // let the saved venue apply first, then override
+    engine.setVenue({ size: 0.82, mix: 0.48, roar: 0.45, whistles: 0.3 });
+    engine.master.disconnect(); const an = ctx.createAnalyser(); an.fftSize = 2048; engine.master.connect(an);
+    engine.setVolume(1);
+    const tb = new Float32Array(an.fftSize); let outPeak = 0;
+    const peakTimer = setInterval(() => { an.getFloatTimeDomainData(tb); for (const v of tb) outPeak = Math.max(outPeak, Math.abs(v)); }, 20);
+    const mk = () => { const len = Math.round(DSP_SR * 0.6), x = new Float32Array(len); let lp = 0;
+      for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; lp += (w - lp) * 0.35; x[i] = (i > DSP_SR * 0.3 ? (w - lp) * Math.exp(-(i - DSP_SR * 0.3) / (DSP_SR * 0.025)) : 0) + w * 0.01; } return x; };
+    const samples = [];
+    const memNow = async () => (await window.applausit.metrics());
+    samples.push({ at: 'start', ...(await memNow()) });
+    for (let i = 0; i < n; i++) {
+      const raw = mk(), room = raw.slice(0, Math.round(DSP_SR * 0.25));
+      const cleaned = polish(clean(raw, room));
+      DSP.similarity(DSP.fingerprint(cleaned, DSP_SR), DSP.fingerprint(cleaned, DSP_SR));
+      const r = engine.start(toBuffer(cleaned), { name: 'st' + i, duration: 3, crowd: 300, variation: 0.6, playOriginal: true });
+      // layer a second sound halfway, like a real user would
+      await new Promise(res => setTimeout(res, 800));
+      engine.start(toBuffer(cleaned), { name: 'st' + i + 'b', duration: 3, crowd: 300, variation: 0.6, playOriginal: false });
+      engine.start(toBuffer(cleaned), { name: 'st' + i + 'c', duration: 3, crowd: 400, variation: 0.6, playOriginal: false }).setDensity(0.3);
+      while (engine.rounds.size) await new Promise(res => setTimeout(res, 100));
+      samples.push({ at: 'round ' + (i + 1), voices: engine.voices, events: r.events, ...(await memNow()) });
+    }
+    clearInterval(peakTimer); an.disconnect();
+    window.applausit.selftestDone({ n, samples, outputPeak: +outPeak.toFixed(3), outputPeakDb: +(20 * Math.log10(outPeak + 1e-9)).toFixed(2) });
+  }
+})();
+
+</script>
+</body>
+</html>
